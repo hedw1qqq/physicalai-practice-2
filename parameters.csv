@@ -1,0 +1,5 @@
+﻿Параметр;Где задаётся;Значение по умолчанию;Роль
+num_envs;train.py — аргумент --num_envs, device_utils.py — default_num_envs;4096 на CUDA, 64 без CUDA;Число параллельных сред
+learning_rate;config.py — manipulation_params.rsl_rl_config(ENV_NAME).algorithm.learning_rate;0.001;Скорость обновления весов PPO
+max_iters;train.py — аргумент --max_iters;1001;Число итераций обучения
+gripper_box;registry.get_default_config("PandaPickCube").reward_config.scales.gripper_box;4.0;Вес награды за приближение гриппера к кубу
