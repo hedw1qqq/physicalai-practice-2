@@ -1,0 +1,5 @@
+run,change,final_mean_reward,training_seconds,successes_out_of_10
+baseline,default,1383.8669,2600,10/10
+scale_2048,num_envs=2048,690.1492,1758,0/10
+box_target_strong,box_target=40,987.2478,3423,0/10
+qpos_strong,robot_target_qpos=30,4539.4409,2199,0/10
