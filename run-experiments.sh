@@ -8,7 +8,7 @@ evaluate() {
     local run=$1
     local checkpoint=$2
     python3 -u inference.py --checkpoint "$checkpoint" --episodes 10 --seed 42 \
-        --record "logs/practice2/$run.mp4" | tee "logs/practice2/$run-eval.txt"
+        --headless | tee "logs/practice2/$run-eval.txt"
     grep -Eq 'success rate = [0-9]+/10' "logs/practice2/$run-eval.txt"
 }
 

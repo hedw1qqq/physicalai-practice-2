@@ -1,3 +1,91 @@
+diff --git a/inference.py b/inference.py
+index b8cbcba..cc98d20 100644
+--- a/inference.py
++++ b/inference.py
+@@ -52,6 +52,7 @@ def parse_args() -> argparse.Namespace:
+                         help="Стандартное отклонение гауссовского шума, "
+                              "добавляемого к наблюдениям на каждом шаге "
+                              "(имитация шума сенсоров; по умолчанию 0.0 — без шума)")
++    parser.add_argument("--headless", action="store_true", help="Evaluate without rendering")
+     return parser.parse_args()
+ 
+ 
+@@ -139,14 +140,14 @@ def _override_cube_pos(state, cube_x, cube_y):
+ 
+ def rollout_single_episode(env, policy, rng, episode_length, is_dict_obs,
+                            jit_reset, jit_step,
+-                           cube_x=None, cube_y=None, obs_noise=0.0):
++                           cube_x=None, cube_y=None, obs_noise=0.0, keep_trajectory=True):
+     """Прогоняет один эпизод и возвращает
+     (trajectory, total_reward, grasped, success, final_pos_err)."""
+     state = jit_reset(rng)
+     if cube_x is not None or cube_y is not None:
+         state = _override_cube_pos(state, cube_x, cube_y)
+ 
+-    trajectory = [state]
++    trajectory = [state] if keep_trajectory else []
+     total_reward = 0.0
+     max_cube_z = _cube_z(state)
+     final_pos_err = _pos_err(state)
+@@ -161,7 +162,8 @@ def rollout_single_episode(env, policy, rng, episode_length, is_dict_obs,
+             actions = torch.clip(actions, -1.0, 1.0)
+ 
+         state = jit_step(state, wrapper_torch._torch_to_jax(actions.flatten()))
+-        trajectory.append(state)
++        if keep_trajectory:
++            trajectory.append(state)
+         total_reward += float(state.reward)
+         max_cube_z = max(max_cube_z, _cube_z(state))
+         final_pos_err = _pos_err(state)
+@@ -254,7 +256,7 @@ def run_interactive(env, policy, args, env_cfg, is_dict_obs):
+               f"средняя награда {mean_reward:.2f}")
+ 
+ 
+-def run_record(env, policy, args, env_cfg, is_dict_obs, record_path: str):
++def run_record(env, policy, args, env_cfg, is_dict_obs, record_path: str | None):
+     """Запись видео в mp4 через imageio."""
+     import imageio.v3 as iio
+ 
+@@ -274,7 +276,7 @@ def run_record(env, policy, args, env_cfg, is_dict_obs, record_path: str):
+             env, policy, rng, env_cfg.episode_length, is_dict_obs,
+             jit_reset=jit_reset, jit_step=jit_step,
+             cube_x=args.cube_x, cube_y=args.cube_y,
+-            obs_noise=args.obs_noise,
++            obs_noise=args.obs_noise, keep_trajectory=record_path is not None,
+         )
+         grasps += int(grasped)
+         successes += int(success)
+@@ -285,15 +287,18 @@ def run_record(env, policy, args, env_cfg, is_dict_obs, record_path: str):
+               f"reward = {total_reward:.2f}, захват: {grasp_mark}, "
+               f"успех: {success_mark} (расстояние до цели = {final_pos_err:.3f} м, threshold = {SUCCESS_THRESHOLD:.2f} м)")
+ 
+-        traj_subset = trajectory[::render_every]
+-        frames = env.render(traj_subset, height=480, width=640)
+-        all_frames.extend(frames)
++        if record_path is not None:
++            traj_subset = trajectory[::render_every]
++            frames = env.render(traj_subset, height=480, width=640)
++            all_frames.extend(frames)
+ 
+     n = len(total_rewards)
+     mean_reward = sum(total_rewards) / n
+     print(f"\nИтого: захватов {grasps}/{n}, "
+           f"success rate = {successes}/{n}, "
+           f"средняя награда {mean_reward:.2f}")
++    if record_path is None:
++        return
+     print(f"\nСохранение видео: {record_path} ({len(all_frames)} кадров, {fps:.0f} fps)")
+     os.makedirs(os.path.dirname(record_path) or ".", exist_ok=True)
+     iio.imwrite(record_path, np.stack(all_frames), fps=fps)
+@@ -318,7 +323,7 @@ def main():
+     print(f"Эпизодов: {args.episodes}")
+     print()
+ 
+-    if args.record is not None:
++    if args.headless or args.record is not None:
+         run_record(env, policy, args, env_cfg, is_dict_obs, args.record)
+     else:
+         run_interactive(env, policy, args, env_cfg, is_dict_obs)
 diff --git a/train.py b/train.py
 index ab8970c..0a884a9 100644
 --- a/train.py
