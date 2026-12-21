@@ -19,3 +19,5 @@
 Для воспроизведения скачайте указанный коммит Practice_1. Примените `git apply /путь/к/training-options.patch` в корне клона. В GPU-контейнере запустите `bash /путь/к/run-experiments.sh` из этого же каталога. Скрипт сохраняет логи обучения, оценку и видео в `logs/`.
 
 [Кривая награды baseline](results/baseline-reward.png) · [999 точек из TensorBoard](results/baseline-reward.csv) · [настройки PPO](results/baseline-config.json). Файл TensorBoard содержит записи с итерации 2 по 1000. Последнее значение — 1383,8669.
+
+Для сборки таблицы и общего графика из локальных логов используйте `python collect-results.py --logs <путь-к-logs> --out results` с установленными TensorBoard и Matplotlib. Скрипт берёт последнюю награду из событий при наличии финального чекпоинта, а время и SR — из сохранённых выводов команд.
