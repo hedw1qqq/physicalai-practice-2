@@ -87,20 +87,63 @@ index b8cbcba..cc98d20 100644
      else:
          run_interactive(env, policy, args, env_cfg, is_dict_obs)
 diff --git a/train.py b/train.py
-index ab8970c..0a884a9 100644
+index ab8970c..81e130b 100644
 --- a/train.py
 +++ b/train.py
-@@ -46,6 +46,9 @@ def parse_args() -> argparse.Namespace:
+@@ -21,7 +21,7 @@ from device_utils import (
+ 
+ import jax
+ import torch
+-from mujoco_playground import registry, wrapper_torch
++from mujoco_playground import registry, wrapper, wrapper_torch
+ from rsl_rl.runners import OnPolicyRunner
+ 
+ from config import ENV_NAME, build_runner_cfg
+@@ -30,6 +30,32 @@ from config import ENV_NAME, build_runner_cfg
+ jax.config.update("jax_default_matmul_precision", "highest")
+ 
+ 
++class RecoverInvalidSimulation(wrapper.Wrapper):
++    """Terminate a broken simulation lane before Brax resets its data and observation."""
++
++    def reset(self, rng):
++        state = self.env.reset(rng)
++        return state.replace(metrics={**state.metrics, "invalid_simulation": jax.numpy.zeros_like(state.reward)})
++
++    def step(self, state, action):
++        previous_obs = state.obs
++        state = self.env.step(state, action)
++        jp = jax.numpy
++        observed_finite = jp.all(jp.stack([jp.all(jp.isfinite(x)) for x in jax.tree.leaves(state.obs)]))
++        invalid_state = ~jp.isfinite(state.reward) | ~observed_finite
++        # Non-finite policy actions must still fail PPO's integrity check.
++        recovered = jp.all(jp.isfinite(action)) & invalid_state
++        return state.replace(
++            reward=jp.where(recovered, 0.0, state.reward),
++            done=jp.where(recovered, 1.0, state.done),
++            obs=jax.tree.map(lambda new, old: jp.where(recovered, old, new), state.obs, previous_obs),
++            metrics={
++                **{key: jp.where(recovered, 0.0, value) for key, value in state.metrics.items()},
++                "invalid_simulation": recovered.astype(state.reward.dtype),
++            },
++        )
++
++
+ def parse_args() -> argparse.Namespace:
+     parser = argparse.ArgumentParser(description="Обучение PandaPickCube (RSL-RL PPO)")
+     parser.add_argument("--exp_name", type=str, default=None,
+@@ -46,6 +72,10 @@ def parse_args() -> argparse.Namespace:
                          help="Интервал сохранения чекпоинтов (default: 50)")
      parser.add_argument("--seed", type=int, default=1,
                          help="Random seed (default: 1)")
 +    parser.add_argument("--box-target", type=float)
 +    parser.add_argument("--robot-target-qpos", type=float)
 +    parser.add_argument("--learning-rate", type=float)
++    parser.add_argument("--recover-sim-failures", action="store_true")
      return parser.parse_args()
  
  
-@@ -83,6 +86,10 @@ def main():
+@@ -83,7 +113,13 @@ def main():
  
      env_cfg = registry.get_default_config(ENV_NAME)
      apply_mjx_overrides_to_playground_cfg(env_cfg)
@@ -109,9 +152,12 @@ index ab8970c..0a884a9 100644
 +        if weight is not None:
 +            env_cfg.reward_config.scales[key] = weight
      raw_env = registry.load(ENV_NAME, config=env_cfg)
++    if args.recover_sim_failures:
++        raw_env = RecoverInvalidSimulation(raw_env)
  
      brax_env = wrapper_torch.RSLRLBraxWrapper(
-@@ -98,6 +105,8 @@ def main():
+         raw_env,
+@@ -98,6 +134,8 @@ def main():
      brax_env.cfg = {}
  
      cfg_dict = build_runner_cfg(raw_env.observation_size)

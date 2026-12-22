@@ -17,6 +17,7 @@ RUNS = {
     "box_target_strong": "box_target=40",
     "qpos_strong": "robot_target_qpos=30",
     "lr_0003": "learning_rate=0.0003",
+    "lr_0003_guarded": "learning_rate=0.0003, resume from 700 with simulator recovery",
 }
 
 
@@ -41,6 +42,11 @@ def main():
         times = re.findall(r"Обучение завершено за (\d+) с", training.read_text(encoding="utf-8")) if training.exists() else []
         sr = re.findall(r"success rate = (\d+/10)", evaluation.read_text(encoding="utf-8")) if evaluation.exists() else []
         table.append([run, change, f"{rewards[-1].value:.4f}", times[-1] if times else 2600 if run == "baseline" else "", sr[-1] if sr else ""])
+        initial_directory = args.logs / "lr_0003"
+        if run == "lr_0003_guarded" and any(initial_directory.glob("events.out.tfevents.*")):
+            initial = EventAccumulator(str(initial_directory), size_guidance={"scalars": 0}).Reload()
+            prefix = [point for point in initial.Scalars("Training/mean_reward") if point.step <= 700]
+            axis.plot([point.step for point in prefix], [point.value for point in prefix], "--", label="lr_0003 (before resume)")
         axis.plot([point.step for point in rewards], [point.value for point in rewards], label=run)
     if not table:
         raise ValueError("No complete training runs found")
